@@ -51,15 +51,20 @@ DECLARE
   v_nurture int := 0;
   v_drip int := 0;
   v_tokens int := 0;
+  v_meta jsonb;
 BEGIN
   IF v_email IS NULL OR v_email = '' THEN
     RAISE EXCEPTION 'missing_email';
   END IF;
 
+  v_meta := jsonb_build_object('via','unsubscribe_by_email','at',v_now,'email_key',v_key);
+
+  -- Deduped: when v_email = v_key a multi-row INSERT ... ON CONFLICT fails.
   INSERT INTO suppressed_emails (email, reason, metadata)
-  VALUES
-    (v_email, 'unsubscribe', jsonb_build_object('via','unsubscribe_by_email','at',v_now,'email_key',v_key)),
-    (v_key, 'unsubscribe', jsonb_build_object('via','unsubscribe_by_email','at',v_now,'email_key',v_key))
+  SELECT DISTINCT ON (addr) addr, 'unsubscribe', v_meta
+  FROM unnest(ARRAY[v_email, v_key]) AS addr
+  WHERE addr IS NOT NULL AND addr <> ''
+  ORDER BY addr
   ON CONFLICT (email) DO UPDATE
     SET reason = EXCLUDED.reason,
         metadata = coalesce(suppressed_emails.metadata, '{}'::jsonb) || EXCLUDED.metadata;
@@ -110,5 +115,12 @@ BEGIN
 END;
 $$;
 
+-- Only service_role (edge functions) may call these. Supabase also grants
+-- EXECUTE on new public functions to anon/authenticated by default.
 REVOKE ALL ON FUNCTION public.unsubscribe_by_email(text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.unsubscribe_by_email(text, uuid) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.unsubscribe_by_email(text, uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.canonical_email_key(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.canonical_email_key(text) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.canonical_email_key(text) TO service_role;
