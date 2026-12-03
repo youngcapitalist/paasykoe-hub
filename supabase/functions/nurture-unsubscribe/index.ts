@@ -35,8 +35,24 @@ function canonicalEmailKey(email: string) {
   return `${local}@${domain}`;
 }
 
-function emailsMatch(a: string, b: string) {
-  return canonicalEmailKey(a) === canonicalEmailKey(b);
+/** Exact addresses we may need to match/cancel (no domain-wide scans). */
+function candidateEmails(email: string) {
+  const norm = normalizeEmail(email);
+  const key = canonicalEmailKey(email);
+  const out = new Set<string>([norm, key].filter(Boolean));
+  for (const e of [...out]) {
+    if (e.endsWith("@gmail.com")) {
+      out.add(e.replace(/@gmail\.com$/, "@googlemail.com"));
+    }
+    if (e.endsWith("@googlemail.com")) {
+      out.add(e.replace(/@googlemail\.com$/, "@gmail.com"));
+    }
+  }
+  return [...out];
+}
+
+function orIlikeEmail(candidates: string[]) {
+  return candidates.map((e) => `email.ilike."${e}"`).join(",");
 }
 
 function json(data: Record<string, unknown>, status = 200) {
@@ -84,79 +100,62 @@ async function applyUnsubscribe(
 ) {
   const email = normalizeEmail(emailRaw);
   const emailKey = canonicalEmailKey(email);
+  const candidates = candidateEmails(email);
   const now = new Date().toISOString();
 
-  const { error: suppressError } = await client.from("suppressed_emails").upsert(
-    {
-      email,
-      reason: "unsubscribe",
-      metadata: { via: "nurture-unsubscribe", at: now, email_key: emailKey },
-    },
-    { onConflict: "email" },
-  );
+  // eligibility.js checks suppressed_emails.email against both normalized + email_key
+  const suppressRows = [...new Set([email, emailKey])].map((addr) => ({
+    email: addr,
+    reason: "unsubscribe",
+    metadata: { via: "nurture-unsubscribe", at: now, email_key: emailKey },
+  }));
+  const { error: suppressError } = await client
+    .from("suppressed_emails")
+    .upsert(suppressRows, { onConflict: "email" });
   if (suppressError) {
     console.error("suppress failed", suppressError);
     return { ok: false as const, error: "suppress_failed" };
   }
 
-  // Drip: match normalized email OR canonical email_key (Gmail dots/plus aliases).
+  const dripFilter = [
+    ...candidates.map((e) => `email.ilike."${e}"`),
+    `email_key.eq."${emailKey}"`,
+  ].join(",");
   const { error: dripError } = await client
     .from("lead_drip_enrollments")
     .update({ status: "cancelled", updated_at: now })
-    .or(`email.ilike."${email}",email_key.eq."${emailKey}"`)
+    .or(dripFilter)
     .neq("status", "cancelled");
   if (dripError) {
     console.error("drip cancel failed", dripError);
     return { ok: false as const, error: "drip_cancel_failed" };
   }
 
-  // Nurture has no email_key — load candidates by domain and match canonically.
-  const domain = email.includes("@") ? email.split("@")[1] : "";
-  const { data: nurtureRows, error: nurtureLookupError } = domain
-    ? await client
-        .from("active_nurture_streams")
-        .select("id, email, status")
-        .ilike("email", `%@${domain}`)
-        .in("status", ["active", "paused"])
-    : { data: [], error: null };
-  if (nurtureLookupError) {
-    console.error("nurture lookup failed", nurtureLookupError);
-    return { ok: false as const, error: "nurture_lookup_failed" };
-  }
-  const nurtureIds = (nurtureRows || [])
-    .filter((r) => emailsMatch(r.email, email))
-    .map((r) => r.id);
-  if (nurtureIds.length) {
-    const { error: nurtureError } = await client
-      .from("active_nurture_streams")
-      .update({ status: "unsubscribed", updated_at: now })
-      .in("id", nurtureIds);
-    if (nurtureError) {
-      console.error("nurture cancel failed", nurtureError);
-      return { ok: false as const, error: "nurture_cancel_failed" };
-    }
+  const { error: nurtureError } = await client
+    .from("active_nurture_streams")
+    .update({ status: "unsubscribed", updated_at: now })
+    .or(orIlikeEmail(candidates))
+    .in("status", ["active", "paused"]);
+  if (nurtureError) {
+    console.error("nurture cancel failed", nurtureError);
+    return { ok: false as const, error: "nurture_cancel_failed" };
   }
 
-  // Mark this token + sibling unused tokens for same person (alias-aware).
-  const { data: siblingTokens, error: siblingLookupError } = domain
-    ? await client
-        .from("email_unsubscribe_tokens")
-        .select("id, email")
-        .is("used_at", null)
-        .ilike("email", `%@${domain}`)
-    : { data: [], error: null };
+  // Mark this token + unused sibling tokens for the same address candidates.
+  const { data: siblingTokens, error: siblingLookupError } = await client
+    .from("email_unsubscribe_tokens")
+    .select("id")
+    .is("used_at", null)
+    .or(orIlikeEmail(candidates));
   if (siblingLookupError) {
     console.error("token sibling lookup failed", siblingLookupError);
     return { ok: false as const, error: "token_lookup_failed" };
   }
-  const tokenIds = new Set<string>([tokenId]);
-  for (const row of siblingTokens || []) {
-    if (emailsMatch(row.email, email)) tokenIds.add(row.id);
-  }
+  const tokenIds = [...new Set([tokenId, ...(siblingTokens || []).map((r) => r.id)])];
   const { error: tokenError } = await client
     .from("email_unsubscribe_tokens")
     .update({ used_at: now })
-    .in("id", [...tokenIds]);
+    .in("id", tokenIds);
   if (tokenError) {
     console.error("token mark used failed", tokenError);
     return { ok: false as const, error: "token_update_failed" };
@@ -202,10 +201,7 @@ Deno.serve(async (req) => {
 
   const result = await applyUnsubscribe(client, found.row.email, found.row.id);
   if (!result.ok) {
-    return json(
-      { success: false, valid: true, reason: result.error },
-      500,
-    );
+    return json({ success: false, valid: true, reason: result.error }, 500);
   }
   return json({ success: true, valid: true, email: result.email });
 });
