@@ -35,6 +35,15 @@ function countBy(rows, key) {
   return out;
 }
 
+function euro(n) {
+  if (n == null || n === "") return null;
+  return `${Number(n)} €`;
+}
+
+function isCustomerEmail(email, customerSet) {
+  return customerSet.has(String(email || "").trim().toLowerCase());
+}
+
 export default async function AdminLiiditPage({ searchParams }) {
   const token = searchParams?.token || "";
   const examFilter = String(searchParams?.koe || "kaikki").toUpperCase();
@@ -70,9 +79,12 @@ export default async function AdminLiiditPage({ searchParams }) {
   }
 
   const kaikki = data.kaikki || [];
+  const ostokset = data.ostokset || [];
+  const customerSet = new Set(data.customerEmails || []);
   const weekStart = Date.now() - 7 * 86400000;
   const todayAll = kaikki.filter((r) => r.tanaan === true);
   const weekAll = kaikki.filter((r) => new Date(r.created_at).getTime() >= weekStart);
+  const ostoksetWeek = ostokset.filter((r) => new Date(r.ostettu_at).getTime() >= weekStart);
 
   const filtered = kaikki.filter((r) => {
     if (examFilter !== "KAIKKI" && String(r.koe).toUpperCase() !== examFilter) return false;
@@ -105,15 +117,70 @@ export default async function AdminLiiditPage({ searchParams }) {
           <div>
             <h1 className="text-2xl font-extrabold">Liidit · kokeittain</h1>
             <p className="text-slate-400 text-sm">
-              PDF-lataus, tasotesti, SEO — mistä kukin liidi tuli
+              Mistä tuli, mitä teki, mitä osti
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <Stat label="Tänään" value={`+${todayAll.length}`} />
           <Stat label="7 päivää" value={weekAll.length} />
+          <Stat label="Ostot / 7 pv" value={ostoksetWeek.length} accent />
           <Stat label="Suodatettu" value={filtered.length} />
+        </div>
+
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          Asiakkaat · ostokset
+        </h2>
+        <div className="space-y-2 mb-8">
+          {ostokset.length === 0 && (
+            <p className="text-sm text-slate-500">Ei ostoksia vielä.</p>
+          )}
+          {ostokset.slice(0, 20).map((o) => (
+            <article
+              key={`${o.sahkoposti}-${o.ostettu_at}-${o.tuote || ""}`}
+              className="rounded-2xl border border-[#f2b53c55] bg-gradient-to-br from-[#1a1408] to-[#121828] p-4"
+            >
+              <div className="flex flex-wrap gap-2 mb-1.5">
+                <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#f2b53c]">
+                  Asiakas
+                </span>
+                {o.koe && (
+                  <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#8b97ff]">
+                    {examLabel(o.koe)}
+                  </span>
+                )}
+                {o.lahde_tyyppi && (
+                  <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-[#34d3991a] text-[#34d399] border border-[#34d39933]">
+                    {o.lahde_tyyppi}
+                  </span>
+                )}
+              </div>
+              <div className="font-bold text-base">
+                {o.tuote || "Ostos"}
+                {euro(o.hinta_eur) ? (
+                  <span className="text-[#f2b53c] ml-2">{euro(o.hinta_eur)}</span>
+                ) : null}
+              </div>
+              <div className="mt-1 text-sm text-slate-300">
+                {o.nimi || o.sahkoposti}
+                {o.nimi ? <span className="text-slate-500"> · {o.sahkoposti}</span> : null}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-400">
+                <span className="rounded-full bg-[#1c2740] px-2.5 py-0.5 font-semibold text-[#eef2fb]">
+                  Mistä: {o.mistä || o.lahde_tyyppi || "?"}
+                </span>
+                {o.liikenne && (
+                  <span className="rounded-full bg-[#1c2740] px-2.5 py-0.5 font-semibold text-[#eef2fb]">
+                    {o.liikenne}
+                  </span>
+                )}
+                {o.liidi_mita && <span>Liidi: {o.liidi_mita}</span>}
+                <span>Osti {whenFi(o.ostettu_at)}</span>
+                {o.lead_at && <span>Liidi {whenFi(o.lead_at)}</span>}
+              </div>
+            </article>
+          ))}
         </div>
 
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
@@ -210,45 +277,56 @@ export default async function AdminLiiditPage({ searchParams }) {
           {today.length === 0 && (
             <p className="text-sm text-slate-500">Ei osumia tällä suodattimella tänään.</p>
           )}
-          {today.slice(0, 40).map((r) => (
-            <article
-              key={`${r.sahkoposti}-${r.created_at}-${r.magnet || ""}`}
-              className="rounded-2xl border border-[#1e2740] bg-[#121828] p-4"
-            >
-              <div className="flex flex-wrap gap-2 mb-1.5">
-                <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#8b97ff]">
-                  {examLabel(r.koe)}
-                </span>
-                <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-[#34d3991a] text-[#34d399] border border-[#34d39933]">
-                  {r.lahde_tyyppi || "?"}
-                </span>
-              </div>
-              <div className="font-bold text-base">{r.magnet}</div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-400">
-                <span className="rounded-full bg-[#1c2740] px-2.5 py-0.5 font-semibold text-[#eef2fb]">
-                  {r.liikenne}
-                </span>
-                <span>{r.sahkoposti}</span>
-                <span>{whenFi(r.created_at)}</span>
-              </div>
-            </article>
-          ))}
+          {today.slice(0, 40).map((r) => {
+            const customer = isCustomerEmail(r.sahkoposti, customerSet);
+            return (
+              <article
+                key={`${r.sahkoposti}-${r.created_at}-${r.magnet || ""}`}
+                className="rounded-2xl border border-[#1e2740] bg-[#121828] p-4"
+              >
+                <div className="flex flex-wrap gap-2 mb-1.5">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#8b97ff]">
+                    {examLabel(r.koe)}
+                  </span>
+                  <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-[#34d3991a] text-[#34d399] border border-[#34d39933]">
+                    {r.lahde_tyyppi || "?"}
+                  </span>
+                  {customer && (
+                    <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#f2b53c]">
+                      Asiakas
+                    </span>
+                  )}
+                </div>
+                <div className="font-bold text-base">{r.magnet}</div>
+                {r.nimi && <div className="text-sm text-slate-300 mt-0.5">{r.nimi}</div>}
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-400">
+                  <span className="rounded-full bg-[#1c2740] px-2.5 py-0.5 font-semibold text-[#eef2fb]">
+                    {r.liikenne}
+                  </span>
+                  <span>{r.sahkoposti}</span>
+                  <span>{whenFi(r.created_at)}</span>
+                </div>
+              </article>
+            );
+          })}
         </div>
 
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2">
           Lista
         </h2>
-        <LeadTable rows={filtered.slice(0, 80)} />
+        <LeadTable rows={filtered.slice(0, 80)} customerSet={customerSet} />
       </div>
     </main>
   );
 }
 
-function Stat({ label, value }) {
+function Stat({ label, value, accent = false }) {
   return (
     <div className="rounded-2xl border border-[#1e2740] bg-[#121828] p-4">
       <div className="text-[11px] uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="text-3xl font-extrabold mt-1 text-white">{value}</div>
+      <div className={`text-3xl font-extrabold mt-1 ${accent ? "text-[#f2b53c]" : "text-white"}`}>
+        {value}
+      </div>
     </div>
   );
 }
@@ -268,7 +346,7 @@ function Tab({ href, active, label, n }) {
   );
 }
 
-function LeadTable({ rows }) {
+function LeadTable({ rows, customerSet }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-[#1e2740] bg-[#121828]">
       <table className="w-full text-sm">
@@ -292,18 +370,29 @@ function LeadTable({ rows }) {
           )}
           {rows.map((r) => {
             const isToday = r.tanaan === true;
+            const customer = isCustomerEmail(r.sahkoposti, customerSet);
             return (
               <tr
                 key={`${r.sahkoposti}-${r.created_at}-${r.magnet_koodi || r.magnet || ""}`}
                 className={`border-b border-[#1e2740] ${isToday ? "bg-[#6d7cff14]" : ""}`}
               >
-                <td className="p-3 font-bold whitespace-nowrap">{examLabel(r.koe)}</td>
+                <td className="p-3 font-bold whitespace-nowrap">
+                  {examLabel(r.koe)}
+                  {customer ? (
+                    <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#f2b53c]">
+                      Asiakas
+                    </div>
+                  ) : null}
+                </td>
                 <td className="p-3">
                   <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-[#34d3991a] text-[#34d399] border border-[#34d39933]">
                     {r.lahde_tyyppi || "?"}
                   </span>
                 </td>
-                <td className="p-3">{r.magnet}</td>
+                <td className="p-3">
+                  {r.magnet}
+                  {r.nimi ? <div className="text-xs text-slate-500 mt-0.5">{r.nimi}</div> : null}
+                </td>
                 <td className="p-3 text-slate-400">{r.liikenne}</td>
                 <td className="p-3">{r.sahkoposti}</td>
                 <td className="p-3 text-slate-400 whitespace-nowrap">{whenFi(r.created_at)}</td>
