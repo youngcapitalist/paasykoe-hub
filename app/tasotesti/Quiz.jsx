@@ -586,9 +586,8 @@ export default function Quiz() {
     const altHasOffer = Boolean(altOffer?.examCode && altCourse && altOffer.examCode === altCourse.code);
 
     if (!resultRevealed) {
-      const destination = headingField
-        ? `Valintakoe ${headingCode} — ${headingField}`
-        : null;
+      // Näytä kohde vain jos käyttäjä valitsi kokeen itse; algoritmin arvaus ei ole hänen tavoitteensa.
+      const destination = chosenExamCode && headingField ? `Valintakoe ${headingCode} — ${headingField}` : null;
       return (
         <div ref={rootRef} className="quiz-root relative z-10 scroll-mt-3">
           <QuizAnalyzing destination={destination} onComplete={() => setResultRevealed(true)} />
