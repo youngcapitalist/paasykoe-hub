@@ -75,7 +75,7 @@ export default function QuizAnalyzing({ onComplete, destination = null }) {
       <p className="mt-3 text-sm leading-relaxed text-navy/70">
         {destination ? (
           <>
-            Räätälöidään reittiä kohti <span className="font-bold text-navy">{destination}</span> vastaustesi
+            Räätälöidään suunnitelmaa kokeeseen <span className="font-bold text-navy">{destination}</span> vastaustesi
             perusteella.
           </>
         ) : (
