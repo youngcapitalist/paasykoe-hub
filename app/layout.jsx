@@ -17,6 +17,8 @@ const openSans = Open_Sans({
 });
 
 export const metadata = {
+  metadataBase: new URL("https://xn--psykoe-buaa.fi"),
+  openGraph: { siteName: "Pääsykoe.fi", locale: "fi_FI", type: "website" },
   title: "Pääsykoe.fi — yliopistojen valintakokeet yhdessä paikassa",
   description:
     "Kaikki Suomen yliopistojen kansalliset valintakokeet (pääsykokeet) yhdessä paikassa. Todistusvalinta, valintakokeet ja hakeminen.",

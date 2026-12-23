@@ -3,6 +3,7 @@
 import Quiz from "./Quiz";
 
 export const metadata = {
+  alternates: { canonical: "/tasotesti" },
   title: "Ilmainen tasotesti — löydä sinulle sopiva ala ja valmennuskurssi | Pääsykoe.fi",
   description:
     "Vastaa muutamaan kysymykseen kiinnostuksistasi ja saat henkilökohtaisen suosituksen sinulle parhaiten sopivasta koulutusalasta, koulutuksesta ja valmennuskurssista.",
