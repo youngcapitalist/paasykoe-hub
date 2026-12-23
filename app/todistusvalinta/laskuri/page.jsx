@@ -2,6 +2,7 @@ import { SiteNav, SiteFooter } from "../../components/SiteChrome";
 import TodistusvalintaCalculator from "./TodistusvalintaCalculator";
 
 export const metadata = {
+  alternates: { canonical: "/todistusvalinta/laskuri" },
   title: "Todistusvalintalaskuri 2026 — laske ylioppilastodistuksen pisteet | Pääsykoe.fi",
   description:
     "Ilmainen todistusvalintalaskuri: laske ylioppilastutkintosi pisteet yliopiston hakukohteisiin vuoden 2026 pisteytystaulukoiden mukaan. Näe riittääkö todistus vai tarvitsetko valintakokeen.",

@@ -1,2 +1,6 @@
 User-agent: *
 Disallow: /_tiktok/
+Disallow: /admin/
+Disallow: /api/
+
+Sitemap: https://xn--psykoe-buaa.fi/sitemap.xml
